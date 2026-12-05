@@ -1,0 +1,5 @@
+{
+  "rooms": [
+    { "id": "001-first-room", "title": "The First Room" }
+  ]
+}
