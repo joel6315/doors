@@ -1,5 +1,6 @@
 {
   "rooms": [
-    { "id": "001-first-room", "title": "The First Room" }
+    { "id": "001-first-room", "title": "The First Room" },
+    { "id": "002-arnolds-room", "title": "Arnold's Room", "playerScale": 0.8 }
   ]
 }

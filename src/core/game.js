@@ -43,6 +43,9 @@ export function createGame(app) {
       return;
     }
     scene.add(room.root);
+    // Player size for this room: 1 = adult, 0.8 = child-sized (set "playerScale" in rooms.json).
+    // Scaling the rig shrinks the player's view, eye height and hands together, in VR and on desktop.
+    rig.scale.setScalar(info.playerScale ?? 1);
     placePlayer(room);
 
     const cleanup = [];
@@ -56,7 +59,7 @@ export function createGame(app) {
       if (hitbox) input.addInteractable(hitbox, () => { if (door.state === 'open') walkThrough(); });
     }
 
-    hint(info.hint ?? 'Click the door'); // a puzzle can replace this with kit.hint()
+    hint(info.hint ?? (door ? 'Click the door' : 'Drag to look around')); // a puzzle can replace this with kit.hint()
     await runPuzzle(info, room, door, cleanup);
     await fader.fadeTo(0, 1.0);
     busy = false;
@@ -69,18 +72,32 @@ export function createGame(app) {
     current = null;
   }
 
-  /** Put the rig on player_spawn, facing the door. */
+  /**
+   * Put the rig on the spawn point. It faces the door if there is one,
+   * otherwise the direction of the spawn empty (its green Y arrow in Blender).
+   * The rig stands on the floor at the spawn's height; in VR the headset adds the real head height.
+   */
   function placePlayer(room) {
     const pos = new THREE.Vector3();
     room.spawn?.getWorldPosition(pos);
-    rig.position.set(pos.x, 0, pos.z);
+    rig.position.set(pos.x, room.spawn?.name.startsWith('player_spawn') ? floorBelow(room, pos) : 0, pos.z);
     let yaw = 0;
     if (room.doorAnchor) {
       const d = room.doorAnchor.getWorldPosition(new THREE.Vector3()).sub(pos);
       yaw = Math.atan2(-d.x, -d.z);
+    } else if (room.spawn) {
+      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(room.spawn.getWorldQuaternion(new THREE.Quaternion()));
+      yaw = Math.atan2(-fwd.x, -fwd.z);
     }
     rig.rotation.set(0, yaw, 0);
     input.resetLook(0);
+  }
+
+  /** Height of the floor under a point (so a spawn empty can sit at head height or on a raised platform). */
+  function floorBelow(room, pos) {
+    const ray = new THREE.Raycaster(new THREE.Vector3(pos.x, pos.y + 0.05, pos.z), new THREE.Vector3(0, -1, 0), 0, 3);
+    const hit = ray.intersectObject(room.root, true).find((h) => h.object.isMesh && h.object.material?.visible !== false);
+    return hit ? hit.point.y : pos.y;
   }
 
   function onDoorClicked() {

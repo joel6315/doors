@@ -4,11 +4,15 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 const loader = new GLTFLoader();
 
 /**
- * Loads rooms/<id>/room.glb and finds the named objects from the Blender template:
- *   player_spawn  - where the player stands
- *   door          - the door leaf (origin on the hinge side)
- *   door_anchor   - centre of the doorway on the inside of the wall, -Z points out of the room
- *   door_exit     - point inside the dark chamber the player glides towards
+ * Loads rooms/<id>/room.glb and finds the named objects from Blender:
+ *   player_spawn...  - where the player stands (the first one, alphabetically, is used)
+ *   door             - the door leaf (origin on the hinge side)      [optional]
+ *   door_anchor      - centre of the doorway, -Z points out of the room [optional]
+ *   door_exit        - point inside the dark chamber                 [optional]
+ *
+ * Material and object conventions:
+ *   baked_*          - baked textures (colour + light already in the image): shown unlit
+ *   tv_screen_<clip> - plays rooms/<id>/<clip>.mp4 on that mesh
  */
 export async function loadRoom(id) {
   const gltf = await loader.loadAsync(`./rooms/${id}/room.glb`);
@@ -16,26 +20,77 @@ export async function loadRoom(id) {
   root.updateMatrixWorld(true);
 
   const find = (name) => root.getObjectByName(name) ?? null;
+  const spawns = [];
+  root.traverse((o) => { if (o.name.startsWith('player_spawn')) spawns.push(o); });
+  spawns.sort((a, b) => a.name.localeCompare(b.name));
+
   const room = {
     id,
     root,
     gltf,
-    spawn: find('player_spawn'),
+    spawn: spawns[0] ?? null,
+    spawns,
     door: find('door'),
     doorAnchor: find('door_anchor'),
     exit: find('door_exit'),
     mixer: new THREE.AnimationMixer(root),
     clips: gltf.animations,
+    videos: [],
     find,
   };
-  if (!room.door) console.warn(`[${id}] no object called "door" in room.glb`);
-  if (!room.spawn) console.warn(`[${id}] no object called "player_spawn" in room.glb`);
+  prepareMaterials(room);
+  if (!room.spawn) console.warn(`[${id}] no "player_spawn" object in room.glb`);
   return room;
+}
+
+function prepareMaterials(room) {
+  room.root.traverse((o) => {
+    if (!o.isMesh) return;
+
+    // Video screens
+    if (o.name.startsWith('tv_screen_')) {
+      const clip = o.name.slice('tv_screen_'.length);
+      const video = document.createElement('video');
+      video.src = `./rooms/${room.id}/${clip}.mp4`;
+      video.loop = true;
+      video.muted = true;          // muted videos are allowed to autoplay
+      video.playsInline = true;
+      video.crossOrigin = 'anonymous';
+      const texture = new THREE.VideoTexture(video);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.flipY = false;       // glTF UV convention
+      o.material.dispose?.();
+      o.material = new THREE.MeshBasicMaterial({ map: texture, name: `video_${clip}` });
+      room.videos.push(video);
+      playWhenAllowed(video);
+      return;
+    }
+
+    // Baked materials: show the texture exactly as baked, no lighting on top
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const swapped = mats.map((m) => {
+      if (!m?.name?.startsWith('baked_')) return m;
+      const map = m.emissiveMap ?? m.map;
+      const basic = new THREE.MeshBasicMaterial({ map, name: m.name });
+      m.dispose();
+      return basic;
+    });
+    o.material = Array.isArray(o.material) ? swapped : swapped[0];
+  });
+}
+
+/** Browsers may block video until the user interacts once; retry on the first click / Enter VR. */
+function playWhenAllowed(video) {
+  video.play().catch(() => {
+    const retry = () => { video.play().catch(() => {}); window.removeEventListener('pointerdown', retry); };
+    window.addEventListener('pointerdown', retry);
+  });
 }
 
 /** Free GPU memory used by a room. */
 export function disposeRoom(room) {
   room.mixer.stopAllAction();
+  for (const v of room.videos) { v.pause(); v.removeAttribute('src'); v.load(); }
   room.root.removeFromParent();
   room.root.traverse((o) => {
     o.geometry?.dispose();
