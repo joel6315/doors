@@ -35,6 +35,18 @@ export function createApp() {
   sun.position.set(2, 4, 1);
   scene.add(sun);
 
+  // Ears on the player's head. Browsers only allow sound after the user has interacted,
+  // so audio is unlocked on the first click / tap / Enter VR.
+  const listener = new THREE.AudioListener();
+  camera.add(listener);
+  const audioUnlocked = new Set();
+  const unlockAudio = async () => {
+    if (listener.context.state !== 'running') await listener.context.resume().catch(() => {});
+    if (listener.context.state === 'running') for (const fn of audioUnlocked) fn();
+  };
+  window.addEventListener('pointerdown', unlockAudio);
+  window.addEventListener('keydown', unlockAudio);
+
   const fader = createFader(camera);
   const input = createInput({ renderer, scene, rig, camera });
 
@@ -45,6 +57,7 @@ export function createApp() {
   });
   renderer.xr.addEventListener('sessionstart', () => {
     document.getElementById('hint')?.style.setProperty('opacity', '0');
+    unlockAudio();
   });
 
   window.addEventListener('resize', () => {
@@ -68,8 +81,13 @@ export function createApp() {
   });
 
   return {
-    THREE, renderer, scene, rig, camera, input, fader,
+    THREE, renderer, scene, rig, camera, input, fader, listener,
     onUpdate(fn) { updaters.add(fn); return () => updaters.delete(fn); },
+    /** Run fn once audio is allowed (immediately if it already is). Returns an unsubscribe function. */
+    onAudioUnlocked(fn) {
+      if (listener.context.state === 'running') fn();
+      audioUnlocked.add(fn); return () => audioUnlocked.delete(fn);
+    },
   };
 }
 

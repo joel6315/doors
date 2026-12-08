@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { loadRoom, disposeRoom } from './room.js';
 import { createDoor, createDoorwayHitbox } from './door.js';
+import { createRoomAudio } from './audio.js';
 
 // Every src/rooms/<id>/puzzle.js is found automatically. Rooms without one just have an unlocked door.
 const puzzleModules = import.meta.glob('../rooms/*/puzzle.js');
@@ -52,6 +53,41 @@ export function createGame(app) {
     const door = room.door ? createDoor(room.door) : null;
     current = { room, door, cleanup, knockListeners: [] };
     cleanup.push(app.onUpdate((dt) => { room.mixer.update(dt); door?.update(dt); }));
+
+    // Sounds at the Sound_* markers (see audio.js and "sounds" in rooms.json)
+    const audio = createRoomAudio({ listener: app.listener, room, info });
+    cleanup.push(() => audio.dispose());
+    cleanup.push(app.onAudioUnlocked(() => audio.start()));
+
+    // Play every animation from Blender on a loop (clouds, fans, animals...).
+    // rooms.json → "animations": { "<clip>": { "every": 30, "delay": 5 } } plays a clip once every N seconds instead.
+    // Set "autoplay": false if a puzzle should start them.
+    if (info.autoplay !== false) {
+      const timed = [];
+      for (const clip of room.clips) {
+        const cfg = info.animations?.[clip.name];
+        const action = room.mixer.clipAction(clip);
+        if (cfg?.every) {
+          action.setLoop(THREE.LoopOnce, 1);
+          action.clampWhenFinished = true;               // wait at the end pose until the next round
+          timed.push({ action, name: clip.name, every: cfg.every, next: cfg.delay ?? 3 });
+        } else {
+          action.setLoop(THREE.LoopRepeat, Infinity).play();
+        }
+      }
+      if (timed.length) {
+        let t = 0;
+        cleanup.push(app.onUpdate((dt) => {
+          t += dt;
+          for (const a of timed) {
+            if (t < a.next) continue;
+            a.next += a.every;
+            a.action.reset().play();
+            audio.onAnimationStart(a.name);
+          }
+        }));
+      }
+    }
 
     if (door) {
       input.addInteractable(door.mesh, () => onDoorClicked());

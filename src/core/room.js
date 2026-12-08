@@ -66,12 +66,21 @@ function prepareMaterials(room) {
       return;
     }
 
-    // Baked materials: show the texture exactly as baked, no lighting on top
+    // baked_* and unlit_* materials: show the texture exactly as it is, no lighting on top.
+    // unlit_* keeps transparency (e.g. clouds with an alpha channel) and is drawn behind the room.
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     const swapped = mats.map((m) => {
-      if (!m?.name?.startsWith('baked_')) return m;
+      const name = m?.name ?? '';
+      if (!name.startsWith('baked_') && !name.startsWith('unlit_')) return m;
       const map = m.emissiveMap ?? m.map;
-      const basic = new THREE.MeshBasicMaterial({ map, name: m.name });
+      const transparent = name.startsWith('unlit_') && (m.transparent || /cloud/i.test(name));
+      const basic = new THREE.MeshBasicMaterial({
+        map, name, transparent,
+        depthWrite: !transparent,
+        side: name.startsWith('unlit_') ? THREE.DoubleSide : THREE.FrontSide,
+        fog: false,
+      });
+      if (name.startsWith('unlit_')) o.renderOrder = transparent ? -1 : -2; // sky first, then clouds, then the room
       m.dispose();
       return basic;
     });

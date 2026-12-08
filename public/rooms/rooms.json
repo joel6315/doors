@@ -1,6 +1,21 @@
 {
   "rooms": [
     { "id": "001-first-room", "title": "The First Room" },
-    { "id": "002-arnolds-room", "title": "Arnold's Room", "playerScale": 0.8 }
+    {
+      "id": "002-arnolds-room",
+      "title": "Arnold's Room",
+      "playerScale": 0.8,
+      "animations": {
+        "Rat_Run_Path": { "every": 30, "delay": 5 }
+      },
+      "sounds": {
+        "default":             { "volume": 0.3,  "distance": 1 },
+        "Sound_Speaker1":      { "file": "Sound_Speaker.mp3", "volume": 1.0, "distance": 3 },
+        "Sound_Speaker2":      { "file": "Sound_Speaker.mp3", "volume": 1.0, "distance": 3 },
+        "Sound_City":          { "volume": 0.3,  "distance": 4 },
+        "Sound_Newton_Cradle": { "file": "Sound_Newton_Cradl.mp3" },
+        "Sound_Rat":           { "volume": 0.4,  "with": "Rat_Run_Path" }
+      }
+    }
   ]
 }
